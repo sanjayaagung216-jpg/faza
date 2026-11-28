@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, Trash2 } from 'lucide-react';
+import { Edit2, Eye, FileDown, Trash2 } from 'lucide-react';
 import { useAccounting } from '../../store/AccountingContext';
-import type { SalePaymentMethod, SaleRecord } from '../../types/accounting';
+import type { BusinessDocument, SalePaymentMethod, SaleRecord } from '../../types/accounting';
 import { getDefaultSaleDebitAccount } from '../../utils/accounting';
 import {
   formatDateID,
@@ -11,8 +11,10 @@ import {
   getTodayISO,
   sanitizeInt,
 } from '../../utils/formatters';
+import { exportDocumentToPdf, saleRecordToDocument } from '../../utils/pdf';
 import { AccountSearchSelect } from '../AccountSearchSelect';
 import { ConfirmModal } from '../ConfirmModal';
+import { DocumentPreviewModal } from '../DocumentPreviewModal';
 
 export function PenjualanPage() {
   const { state, saveSale, deleteSale } = useAccounting();
@@ -31,6 +33,7 @@ export function PenjualanPage() {
   const [debitAccountCode, setDebitAccountCode] = useState('1101');
   const [creditAccountCode, setCreditAccountCode] = useState('4101');
   const [confirmDelete, setConfirmDelete] = useState<SaleRecord | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<BusinessDocument | null>(null);
 
   const total = qty * unitPrice;
 
@@ -363,6 +366,27 @@ export function PenjualanPage() {
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
+                          onClick={() => setPreviewDoc(saleRecordToDocument(s))}
+                          aria-label={`Pratinjau faktur ${s.noteNo}`}
+                          title="Pratinjau & Cetak Faktur"
+                          className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#1F4E78]"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            exportDocumentToPdf(saleRecordToDocument(s), state.settings)
+                          }
+                          aria-label={`Cetak faktur PDF ${s.noteNo}`}
+                          title="Cetak Faktur dalam bentuk PDF"
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-[#1F4E78] hover:border-[#1F4E78] hover:bg-[#EBF2F8] whitespace-nowrap"
+                        >
+                          <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          PDF
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleEdit(s)}
                           aria-label={`Edit penjualan ${s.noteNo}`}
                           className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#1F4E78]"
@@ -397,6 +421,12 @@ export function PenjualanPage() {
           </table>
         </div>
       </section>
+
+      <DocumentPreviewModal
+        documentData={previewDoc}
+        settings={state.settings}
+        onClose={() => setPreviewDoc(null)}
+      />
 
       <ConfirmModal
         open={Boolean(confirmDelete)}

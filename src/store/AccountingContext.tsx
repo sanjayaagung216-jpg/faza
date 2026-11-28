@@ -9,8 +9,10 @@ import type {
   Account,
   AppSettings,
   AppState,
+  BusinessDocument,
   CashInRecord,
   CashOutRecord,
+  DocumentPaymentChannel,
   FinancialReports,
   JournalEntry,
   PeriodFilter,
@@ -20,6 +22,7 @@ import type {
 import {
   buildCashInJournalEntry,
   buildCashOutJournalEntry,
+  buildDocumentJournalEntry,
   buildPurchaseJournalEntry,
   buildSaleJournalEntry,
   computeFinancialReports,
@@ -52,8 +55,18 @@ interface AccountingContextValue {
   deleteCashIn: (id: string) => void;
   saveCashOut: (record: Omit<CashOutRecord, 'id'>, existingId?: string) => void;
   deleteCashOut: (id: string) => void;
+  // Invoice & Faktur document actions
+  saveDocument: (record: Omit<BusinessDocument, 'id' | 'createdAt'>, existingId?: string) => BusinessDocument;
+  deleteDocument: (id: string) => void;
+  markDocumentPaid: (id: string, channel?: DocumentPaymentChannel) => void;
   // Settings & System actions
   updateBusinessName: (name: string) => void;
+  updateBusinessProfile: (profile: {
+    businessName: string;
+    businessAddress?: string;
+    businessPhone?: string;
+    bankAccountInfo?: string;
+  }) => void;
   updatePeriodFilter: (period: PeriodFilter) => void;
   updateTambahanModal: (amount: number) => void;
   loadSampleData: () => void;
@@ -79,8 +92,12 @@ function loadPersistedState(): AppState {
       sales: Array.isArray(parsed.sales) ? parsed.sales : [],
       cashIns: Array.isArray(parsed.cashIns) ? parsed.cashIns : [],
       cashOuts: Array.isArray(parsed.cashOuts) ? parsed.cashOuts : [],
+      documents: Array.isArray(parsed.documents) ? parsed.documents : [],
       settings: {
         businessName: parsed.settings?.businessName || INITIAL_SETTINGS.businessName,
+        businessAddress: parsed.settings?.businessAddress || '',
+        businessPhone: parsed.settings?.businessPhone || '',
+        bankAccountInfo: parsed.settings?.bankAccountInfo || '',
         period: {
           dateFrom: parsed.settings?.period?.dateFrom || '',
           dateTo: parsed.settings?.period?.dateTo || '',
@@ -272,7 +289,7 @@ export function AccountingProvider({ children }: { children: React.ReactNode }) 
 
   const syncLinkedJournalEntry = (
     entries: JournalEntry[],
-    sourceType: 'purchase' | 'sale' | 'cash_in' | 'cash_out',
+    sourceType: 'purchase' | 'sale' | 'cash_in' | 'cash_out' | 'document',
     sourceId: string,
     builtEntry: JournalEntry | null
   ): JournalEntry[] => {
@@ -370,10 +387,89 @@ export function AccountingProvider({ children }: { children: React.ReactNode }) 
     }));
   };
 
+  const saveDocument = (
+    record: Omit<BusinessDocument, 'id' | 'createdAt'>,
+    existingId?: string
+  ): BusinessDocument => {
+    const id = existingId || createId('doc');
+    const fullRecord: BusinessDocument = {
+      ...record,
+      id,
+      createdAt: new Date().toISOString(),
+    };
+    const linkedEntry = fullRecord.autoJournal ? buildDocumentJournalEntry(fullRecord) : null;
+
+    setState((prev) => {
+      const existing = existingId ? prev.documents.find((d) => d.id === existingId) : undefined;
+      const finalRecord: BusinessDocument = existing
+        ? { ...fullRecord, createdAt: existing.createdAt }
+        : fullRecord;
+
+      return {
+        ...prev,
+        documents: existingId
+          ? prev.documents.map((d) => (d.id === existingId ? finalRecord : d))
+          : [finalRecord, ...prev.documents],
+        journalEntries: syncLinkedJournalEntry(prev.journalEntries, 'document', id, linkedEntry),
+      };
+    });
+
+    return fullRecord;
+  };
+
+  const deleteDocument = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      documents: prev.documents.filter((d) => d.id !== id),
+      journalEntries: syncLinkedJournalEntry(prev.journalEntries, 'document', id, null),
+    }));
+  };
+
+  const markDocumentPaid = (id: string, channel?: DocumentPaymentChannel) => {
+    setState((prev) => {
+      const target = prev.documents.find((d) => d.id === id);
+      if (!target) return prev;
+      const updatedDoc: BusinessDocument = {
+        ...target,
+        paymentStatus: 'Lunas',
+        paymentChannel: channel ?? target.paymentChannel,
+        paidAmount: target.grandTotal,
+        remainingAmount: 0,
+      };
+      const linkedEntry = updatedDoc.autoJournal ? buildDocumentJournalEntry(updatedDoc) : null;
+
+      return {
+        ...prev,
+        documents: prev.documents.map((d) => (d.id === id ? updatedDoc : d)),
+        journalEntries: updatedDoc.autoJournal
+          ? syncLinkedJournalEntry(prev.journalEntries, 'document', id, linkedEntry)
+          : prev.journalEntries,
+      };
+    });
+  };
+
   const updateBusinessName = (name: string) => {
     setState((prev) => ({
       ...prev,
       settings: { ...prev.settings, businessName: name },
+    }));
+  };
+
+  const updateBusinessProfile = (profile: {
+    businessName: string;
+    businessAddress?: string;
+    businessPhone?: string;
+    bankAccountInfo?: string;
+  }) => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        businessName: profile.businessName,
+        businessAddress: profile.businessAddress ?? '',
+        businessPhone: profile.businessPhone ?? '',
+        bankAccountInfo: profile.bankAccountInfo ?? '',
+      },
     }));
   };
 
@@ -445,7 +541,11 @@ export function AccountingProvider({ children }: { children: React.ReactNode }) 
     deleteCashIn,
     saveCashOut,
     deleteCashOut,
+    saveDocument,
+    deleteDocument,
+    markDocumentPaid,
     updateBusinessName,
+    updateBusinessProfile,
     updatePeriodFilter,
     updateTambahanModal,
     loadSampleData,

@@ -3,6 +3,7 @@ import { Layout } from './components/Layout';
 import { ArusKasPage } from './components/pages/ArusKasPage';
 import { DaftarAkunPage } from './components/pages/DaftarAkunPage';
 import { DashboardPage } from './components/pages/DashboardPage';
+import { InvoiceFakturPage } from './components/pages/InvoiceFakturPage';
 import { JurnalUmumPage } from './components/pages/JurnalUmumPage';
 import { KasKeluarPage } from './components/pages/KasKeluarPage';
 import { KasMasukPage } from './components/pages/KasMasukPage';
@@ -41,6 +42,8 @@ function PageContent({
       return <KasMasukPage />;
     case 'kas-keluar':
       return <KasKeluarPage />;
+    case 'invoice-faktur':
+      return <InvoiceFakturPage />;
     case 'neraca-saldo':
       return <NeracaSaldoPage />;
     case 'laba-rugi':

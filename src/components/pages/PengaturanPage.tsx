@@ -23,7 +23,7 @@ export function PengaturanPage() {
   const {
     state,
     reports,
-    updateBusinessName,
+    updateBusinessProfile,
     updatePeriodFilter,
     importJournalEntries,
     loadSampleData,
@@ -33,6 +33,9 @@ export function PengaturanPage() {
   } = useAccounting();
 
   const [nameInput, setNameInput] = useState(state.settings.businessName);
+  const [addressInput, setAddressInput] = useState(state.settings.businessAddress ?? '');
+  const [phoneInput, setPhoneInput] = useState(state.settings.businessPhone ?? '');
+  const [bankInput, setBankInput] = useState(state.settings.bankAccountInfo ?? '');
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -46,16 +49,29 @@ export function PengaturanPage() {
 
   useEffect(() => {
     setNameInput(state.settings.businessName);
-  }, [state.settings.businessName]);
+    setAddressInput(state.settings.businessAddress ?? '');
+    setPhoneInput(state.settings.businessPhone ?? '');
+    setBankInput(state.settings.bankAccountInfo ?? '');
+  }, [
+    state.settings.businessName,
+    state.settings.businessAddress,
+    state.settings.businessPhone,
+    state.settings.bankAccountInfo,
+  ]);
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = nameInput.trim() || 'FAZA';
-    updateBusinessName(trimmed);
+    updateBusinessProfile({
+      businessName: trimmed,
+      businessAddress: addressInput.trim(),
+      businessPhone: phoneInput.trim(),
+      bankAccountInfo: bankInput.trim(),
+    });
     setNameInput(trimmed);
     setStatusMessage({
       type: 'success',
-      text: `Nama usaha berhasil diperbarui menjadi "${trimmed}".`,
+      text: `Identitas usaha "${trimmed}" berhasil diperbarui.`,
     });
   };
 
@@ -137,7 +153,7 @@ export function PengaturanPage() {
     URL.revokeObjectURL(url);
     setStatusMessage({
       type: 'success',
-      text: `Seluruh data website berhasil diekspor (${state.accounts.length} akun, ${state.journalEntries.length} jurnal umum, ${state.purchases.length} pembelian, ${state.sales.length} penjualan).`,
+      text: `Seluruh data website berhasil diekspor (${state.accounts.length} akun, ${state.journalEntries.length} jurnal umum, ${state.purchases.length} pembelian, ${state.sales.length} penjualan, ${state.documents.length} invoice/faktur).`,
     });
   };
 
@@ -155,7 +171,7 @@ export function PengaturanPage() {
       }
       const s = res.summary;
       const detail = s
-        ? ` (${s.accountsCount} akun, ${s.journalEntriesCount} jurnal umum, ${s.purchasesCount} pembelian, ${s.salesCount} penjualan, ${s.cashInsCount} kas masuk, ${s.cashOutsCount} kas keluar)`
+        ? ` (${s.accountsCount} akun, ${s.journalEntriesCount} jurnal umum, ${s.purchasesCount} pembelian, ${s.salesCount} penjualan, ${s.cashInsCount} kas masuk, ${s.cashOutsCount} kas keluar, ${s.documentsCount} invoice/faktur)`
         : '';
       setStatusMessage({
         type: 'success',
@@ -313,32 +329,80 @@ export function PengaturanPage() {
 
       {/* Identitas Usaha */}
       <section className="rounded-lg border border-slate-200 bg-white p-6">
-        <h2 className="text-base font-bold text-[#1F4E78]">Identitas Usaha</h2>
+        <h2 className="text-base font-bold text-[#1F4E78]">Identitas &amp; Kop Usaha</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Nama usaha tampil di bilah navigasi, kop cetak, dan kop PDF setiap laporan keuangan.
+          Nama, alamat, telepon, dan info rekening tampil di kop laporan keuangan serta kop cetak
+          Invoice &amp; Faktur.
         </p>
 
-        <form onSubmit={handleSaveName} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="max-w-md flex-1">
-            <label htmlFor="settings-business-name" className="block text-xs font-semibold text-slate-700">
-              Nama Usaha
-            </label>
-            <input
-              id="settings-business-name"
-              type="text"
-              required
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              placeholder="FAZA"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1F4E78] focus:outline-none"
-            />
+        <form onSubmit={handleSaveName} className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="settings-business-name" className="block text-xs font-semibold text-slate-700">
+                Nama Usaha
+              </label>
+              <input
+                id="settings-business-name"
+                type="text"
+                required
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="FAZA"
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1F4E78] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="settings-business-phone" className="block text-xs font-semibold text-slate-700">
+                No. Telepon / WhatsApp (Opsional)
+              </label>
+              <input
+                id="settings-business-phone"
+                type="text"
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="Contoh: 0812-3456-7890"
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1F4E78] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="settings-business-address" className="block text-xs font-semibold text-slate-700">
+                Alamat Usaha (Opsional)
+              </label>
+              <textarea
+                id="settings-business-address"
+                rows={2}
+                value={addressInput}
+                onChange={(e) => setAddressInput(e.target.value)}
+                placeholder="Contoh: Jl. Percetakan Raya No. 18, Bandung"
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1F4E78] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="settings-bank-info" className="block text-xs font-semibold text-slate-700">
+                Info Rekening Pembayaran Invoice (Opsional)
+              </label>
+              <textarea
+                id="settings-bank-info"
+                rows={2}
+                value={bankInput}
+                onChange={(e) => setBankInput(e.target.value)}
+                placeholder="Contoh: BCA 1234567890 a.n. FAZA"
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1F4E78] focus:outline-none"
+              />
+            </div>
           </div>
-          <button
-            type="submit"
-            className="rounded-md bg-[#1F4E78] px-5 py-2 text-sm font-medium text-white hover:bg-[#163A59] whitespace-nowrap shrink-0"
-          >
-            Simpan Nama Usaha
-          </button>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="rounded-md bg-[#1F4E78] px-5 py-2 text-sm font-medium text-white hover:bg-[#163A59] whitespace-nowrap shrink-0"
+            >
+              Simpan Identitas Usaha
+            </button>
+          </div>
         </form>
       </section>
 

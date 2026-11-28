@@ -1,8 +1,11 @@
 import { CASH_OUT_CATEGORY_MAP } from '../constants/initialData';
 import type {
   Account,
+  BusinessDocument,
   CashInRecord,
   CashOutRecord,
+  DocumentLineItem,
+  DocumentPaymentStatus,
   FinancialReports,
   JournalEntry,
   JournalLine,
@@ -507,6 +510,114 @@ export function buildCashOutJournalEntry(record: CashOutRecord): JournalEntry {
     voucherNo: record.voucherNo,
     description: `${record.description} (${record.category})`,
     linkedSource: { type: 'cash_out', id: record.id },
+    createdAt: new Date().toISOString(),
+    lines,
+  };
+}
+
+export function computeDocumentTotals(params: {
+  items: Array<Pick<DocumentLineItem, 'qty' | 'unitPrice'>>;
+  discount: number;
+  taxPercent: number;
+  paymentStatus: DocumentPaymentStatus;
+  paidAmountInput: number;
+}): {
+  subtotal: number;
+  discount: number;
+  taxAmount: number;
+  grandTotal: number;
+  paidAmount: number;
+  remainingAmount: number;
+} {
+  const subtotal = params.items.reduce(
+    (sum, item) => sum + Math.max(0, Math.round((item.qty || 0) * (item.unitPrice || 0))),
+    0
+  );
+  const cleanDiscount = Math.min(subtotal, Math.max(0, Math.round(params.discount || 0)));
+  const afterDiscount = Math.max(0, subtotal - cleanDiscount);
+  const cleanTaxPercent = Math.max(0, Number(params.taxPercent) || 0);
+  const taxAmount = Math.round((afterDiscount * cleanTaxPercent) / 100);
+  const grandTotal = afterDiscount + taxAmount;
+
+  let paidAmount = 0;
+  if (params.paymentStatus === 'Lunas') {
+    paidAmount = grandTotal;
+  } else if (params.paymentStatus === 'Sebagian') {
+    paidAmount = Math.min(grandTotal, Math.max(0, Math.round(params.paidAmountInput || 0)));
+  }
+
+  const remainingAmount = Math.max(0, grandTotal - paidAmount);
+
+  return {
+    subtotal,
+    discount: cleanDiscount,
+    taxAmount,
+    grandTotal,
+    paidAmount,
+    remainingAmount,
+  };
+}
+
+export function buildDocumentJournalEntry(doc: BusinessDocument): JournalEntry {
+  const lines: JournalLine[] = [];
+  const total = Math.max(0, Math.round(doc.grandTotal || 0));
+  const paid =
+    doc.paymentStatus === 'Lunas'
+      ? total
+      : doc.paymentStatus === 'Belum Lunas'
+        ? 0
+        : Math.min(total, Math.max(0, Math.round(doc.paidAmount || 0)));
+  const remaining = Math.max(0, total - paid);
+  const cashOrBankCode = doc.paymentChannel === 'Transfer' ? '1102' : '1101';
+
+  if (total > 0) {
+    if (doc.flow === 'penjualan') {
+      if (paid > 0) {
+        lines.push({ id: createId('jl'), accountCode: cashOrBankCode, debit: paid, credit: 0 });
+      }
+      if (remaining > 0) {
+        lines.push({
+          id: createId('jl'),
+          accountCode: doc.receivablePayableAccountCode || '1103',
+          debit: remaining,
+          credit: 0,
+        });
+      }
+      lines.push({
+        id: createId('jl'),
+        accountCode: doc.primaryAccountCode || '4101',
+        debit: 0,
+        credit: total,
+      });
+    } else {
+      lines.push({
+        id: createId('jl'),
+        accountCode: doc.primaryAccountCode || '1104',
+        debit: total,
+        credit: 0,
+      });
+      if (paid > 0) {
+        lines.push({ id: createId('jl'), accountCode: cashOrBankCode, debit: 0, credit: paid });
+      }
+      if (remaining > 0) {
+        lines.push({
+          id: createId('jl'),
+          accountCode: doc.receivablePayableAccountCode || '2101',
+          debit: 0,
+          credit: remaining,
+        });
+      }
+    }
+  }
+
+  const kindLabel = doc.kind === 'invoice' ? 'Invoice' : doc.flow === 'pembelian' ? 'Faktur Pembelian' : 'Faktur Penjualan';
+
+  return {
+    id: `ju-doc-${doc.id}`,
+    date: doc.date,
+    voucherNo: doc.docNo,
+    description: `${kindLabel}${doc.partyName ? ` — ${doc.partyName}` : ''}`,
+    linkedSource: { type: 'document', id: doc.id },
     createdAt: new Date().toISOString(),
     lines,
   };

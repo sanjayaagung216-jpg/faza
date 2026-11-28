@@ -22,7 +22,7 @@ export interface JournalLine {
   credit: number;
 }
 
-export type LinkedSourceType = 'purchase' | 'sale' | 'cash_in' | 'cash_out';
+export type LinkedSourceType = 'purchase' | 'sale' | 'cash_in' | 'cash_out' | 'document';
 
 export interface LinkedSource {
   type: LinkedSourceType;
@@ -109,6 +109,46 @@ export interface CashOutRecord {
   counterAccountCode: string;
 }
 
+export type DocumentKind = 'invoice' | 'faktur';
+export type DocumentFlow = 'penjualan' | 'pembelian';
+export type DocumentPaymentStatus = 'Belum Lunas' | 'Sebagian' | 'Lunas';
+export type DocumentPaymentChannel = 'Tunai' | 'Transfer';
+
+export interface DocumentLineItem {
+  id: string;
+  description: string;
+  qty: number;
+  unit: string;
+  unitPrice: number;
+  total: number;
+}
+
+export interface BusinessDocument {
+  id: string;
+  kind: DocumentKind;
+  flow: DocumentFlow;
+  docNo: string;
+  date: string;
+  dueDate: string;
+  partyName: string;
+  partyContact: string;
+  items: DocumentLineItem[];
+  subtotal: number;
+  discount: number;
+  taxPercent: number;
+  taxAmount: number;
+  grandTotal: number;
+  paidAmount: number;
+  remainingAmount: number;
+  paymentStatus: DocumentPaymentStatus;
+  paymentChannel: DocumentPaymentChannel;
+  notes: string;
+  autoJournal: boolean;
+  primaryAccountCode: string;
+  receivablePayableAccountCode: string;
+  createdAt: string;
+}
+
 export interface PeriodFilter {
   dateFrom: string; // ISO YYYY-MM-DD or ''
   dateTo: string;   // ISO YYYY-MM-DD or ''
@@ -116,6 +156,9 @@ export interface PeriodFilter {
 
 export interface AppSettings {
   businessName: string;
+  businessAddress?: string;
+  businessPhone?: string;
+  bankAccountInfo?: string;
   period: PeriodFilter;
   tambahanModal: number;
 }
@@ -127,6 +170,7 @@ export interface AppState {
   sales: SaleRecord[];
   cashIns: CashInRecord[];
   cashOuts: CashOutRecord[];
+  documents: BusinessDocument[];
   settings: AppSettings;
 }
 
@@ -139,6 +183,7 @@ export type PageId =
   | 'penjualan'
   | 'kas-masuk'
   | 'kas-keluar'
+  | 'invoice-faktur'
   | 'neraca-saldo'
   | 'laba-rugi'
   | 'perubahan-modal'

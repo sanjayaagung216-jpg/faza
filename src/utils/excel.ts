@@ -8,9 +8,14 @@ import type {
   Account,
   AccountGroup,
   AppState,
+  BusinessDocument,
   CashInRecord,
   CashOutCategory,
   CashOutRecord,
+  DocumentFlow,
+  DocumentKind,
+  DocumentPaymentChannel,
+  DocumentPaymentStatus,
   FinancialReports,
   JournalEntry,
   JournalLine,
@@ -304,6 +309,58 @@ export function exportWorkbookToExcel(
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(arusKasRows), 'Arus Kas');
 
+  // 13. Invoice & Faktur
+  const documentRows = (state.documents ?? []).map((doc) => ({
+    Tanggal: formatDateID(doc.date),
+    'Jatuh Tempo': doc.dueDate ? formatDateID(doc.dueDate) : '',
+    'No. Dokumen': doc.docNo,
+    Jenis: doc.kind === 'invoice' ? 'Invoice' : 'Faktur',
+    Arus: doc.flow === 'pembelian' ? 'Pembelian' : 'Penjualan',
+    'Pelanggan / Supplier': doc.partyName,
+    Kontak: doc.partyContact,
+    'Subtotal (Rp)': doc.subtotal,
+    'Diskon (Rp)': doc.discount,
+    'PPN (%)': doc.taxPercent,
+    'PPN (Rp)': doc.taxAmount,
+    'Total (Rp)': doc.grandTotal,
+    'Dibayar (Rp)': doc.paidAmount,
+    'Sisa (Rp)': doc.remainingAmount,
+    Status: doc.paymentStatus,
+    Metode: doc.paymentChannel,
+    'Rincian Item': doc.items.map((i) => `${i.description} (${i.qty} ${i.unit} x ${i.unitPrice})`).join('; '),
+    Catatan: doc.notes,
+  }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      documentRows.length > 0
+        ? documentRows
+        : [
+            {
+              Tanggal: '',
+              'Jatuh Tempo': '',
+              'No. Dokumen': '',
+              Jenis: '',
+              Arus: '',
+              'Pelanggan / Supplier': '',
+              Kontak: '',
+              'Subtotal (Rp)': 0,
+              'Diskon (Rp)': 0,
+              'PPN (%)': 0,
+              'PPN (Rp)': 0,
+              'Total (Rp)': 0,
+              'Dibayar (Rp)': 0,
+              'Sisa (Rp)': 0,
+              Status: '',
+              Metode: '',
+              'Rincian Item': '',
+              Catatan: '',
+            },
+          ]
+    ),
+    'Invoice & Faktur'
+  );
+
   const safeBusiness = (state.settings.businessName || 'FAZA')
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '');
@@ -595,6 +652,72 @@ export async function importFullWorkbookFromExcel(
     }
   }
 
+  // 7. Invoice & Faktur
+  const nextDocuments: BusinessDocument[] = [];
+  const docSheet = findSheetByName(wb, 'Invoice & Faktur');
+  if (docSheet) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(docSheet, { defval: '' });
+    for (const row of rows) {
+      const docNo = String(getColumnValue(row, ['No. Dokumen', 'No Dokumen']) ?? '').trim();
+      const grandTotal = sanitizeInt(getColumnValue(row, ['Total (Rp)', 'Total']));
+      if (!docNo && grandTotal === 0) continue;
+
+      const kindRaw = String(getColumnValue(row, ['Jenis']) ?? 'Invoice').trim().toLowerCase();
+      const kind: DocumentKind = kindRaw === 'faktur' ? 'faktur' : 'invoice';
+      const flowRaw = String(getColumnValue(row, ['Arus']) ?? 'Penjualan').trim().toLowerCase();
+      const flow: DocumentFlow = flowRaw === 'pembelian' ? 'pembelian' : 'penjualan';
+      const statusRaw = String(getColumnValue(row, ['Status']) ?? 'Belum Lunas').trim();
+      const paymentStatus: DocumentPaymentStatus =
+        statusRaw === 'Lunas' || statusRaw === 'Sebagian' ? statusRaw : 'Belum Lunas';
+      const channelRaw = String(getColumnValue(row, ['Metode']) ?? 'Transfer').trim();
+      const paymentChannel: DocumentPaymentChannel = channelRaw === 'Tunai' ? 'Tunai' : 'Transfer';
+      const subtotal = sanitizeInt(getColumnValue(row, ['Subtotal (Rp)', 'Subtotal'])) || grandTotal;
+      const discount = sanitizeInt(getColumnValue(row, ['Diskon (Rp)', 'Diskon']));
+      const taxPercent = sanitizeInt(getColumnValue(row, ['PPN (%)', 'PPN']));
+      const taxAmount = sanitizeInt(getColumnValue(row, ['PPN (Rp)']));
+      const paidAmount = sanitizeInt(getColumnValue(row, ['Dibayar (Rp)', 'Dibayar']));
+      const remainingAmount = Math.max(0, grandTotal - paidAmount);
+      const itemSummary = String(getColumnValue(row, ['Rincian Item']) ?? '').trim();
+
+      nextDocuments.push({
+        id: createId('doc'),
+        kind,
+        flow,
+        docNo: docNo || (kind === 'invoice' ? 'INV-IMP' : 'FKT-IMP'),
+        date: parseExcelDateCell(getColumnValue(row, ['Tanggal'])),
+        dueDate: String(getColumnValue(row, ['Jatuh Tempo']) ?? '').trim()
+          ? parseExcelDateCell(getColumnValue(row, ['Jatuh Tempo']))
+          : '',
+        partyName: String(getColumnValue(row, ['Pelanggan / Supplier']) ?? '').trim(),
+        partyContact: String(getColumnValue(row, ['Kontak']) ?? '').trim(),
+        items: [
+          {
+            id: createId('dli'),
+            description: itemSummary || 'Item Dokumen Impor',
+            qty: 1,
+            unit: 'paket',
+            unitPrice: subtotal,
+            total: subtotal,
+          },
+        ],
+        subtotal,
+        discount,
+        taxPercent,
+        taxAmount,
+        grandTotal,
+        paidAmount,
+        remainingAmount,
+        paymentStatus,
+        paymentChannel,
+        notes: String(getColumnValue(row, ['Catatan']) ?? '').trim(),
+        autoJournal: false,
+        primaryAccountCode: flow === 'pembelian' ? '1104' : '4101',
+        receivablePayableAccountCode: flow === 'pembelian' ? '2101' : '1103',
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+
   const nextState: AppState = {
     accounts: nextAccounts,
     journalEntries: nextJournalEntries,
@@ -602,10 +725,11 @@ export async function importFullWorkbookFromExcel(
     sales: nextSales,
     cashIns: nextCashIns,
     cashOuts: nextCashOuts,
+    documents: nextDocuments,
     settings: currentState.settings,
   };
 
-  const summaryText = `${nextAccounts.length} akun, ${nextJournalEntries.length} jurnal umum, ${nextPurchases.length} pembelian, ${nextSales.length} penjualan, ${nextCashIns.length} kas masuk, ${nextCashOuts.length} kas keluar`;
+  const summaryText = `${nextAccounts.length} akun, ${nextJournalEntries.length} jurnal umum, ${nextPurchases.length} pembelian, ${nextSales.length} penjualan, ${nextCashIns.length} kas masuk, ${nextCashOuts.length} kas keluar, ${nextDocuments.length} invoice/faktur`;
 
   return { nextState, summaryText };
 }

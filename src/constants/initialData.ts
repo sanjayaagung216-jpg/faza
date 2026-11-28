@@ -30,6 +30,9 @@ export const INITIAL_ACCOUNTS: Account[] = [
 
 export const INITIAL_SETTINGS: AppSettings = {
   businessName: 'FAZA',
+  businessAddress: '',
+  businessPhone: '',
+  bankAccountInfo: '',
   period: {
     dateFrom: '',
     dateTo: '',
@@ -44,6 +47,7 @@ export const INITIAL_APP_STATE: AppState = {
   sales: [],
   cashIns: [],
   cashOuts: [],
+  documents: [],
   settings: INITIAL_SETTINGS,
 };
 

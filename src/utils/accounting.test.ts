@@ -7,8 +7,10 @@ import {
 import {
   buildCashInJournalEntry,
   buildCashOutJournalEntry,
+  buildDocumentJournalEntry,
   buildPurchaseJournalEntry,
   buildSaleJournalEntry,
+  computeDocumentTotals,
   computeFinancialReports,
   getEntryTotals,
 } from './accounting';
@@ -171,7 +173,7 @@ test('sub-ledger auto journal builders produce balanced entries', () => {
 });
 
 import { parseWebsiteBackup, serializeWebsiteBackup } from './backup';
-import { buildPdfSections } from './pdf';
+import { buildPdfSections, createDocumentListPdf, createDocumentPdf } from './pdf';
 
 test('website backup serialize and parse preserve full state and validate structure', () => {
   const entries = createSampleJournalEntries('2026-11-01');
@@ -182,8 +184,47 @@ test('website backup serialize and parse preserve full state and validate struct
     sales: [],
     cashIns: [],
     cashOuts: [],
+    documents: [
+      {
+        id: 'doc-1',
+        kind: 'invoice' as const,
+        flow: 'penjualan' as const,
+        docNo: 'INV-001',
+        date: '2026-11-27',
+        dueDate: '2026-12-04',
+        partyName: 'UMKM Kopi Nusantara',
+        partyContact: '0812-3456-7890',
+        items: [
+          {
+            id: 'i-1',
+            description: 'Standing Pouch Kraft 14x22',
+            qty: 500,
+            unit: 'pcs',
+            unitPrice: 1500,
+            total: 750000,
+          },
+        ],
+        subtotal: 750000,
+        discount: 50000,
+        taxPercent: 0,
+        taxAmount: 0,
+        grandTotal: 700000,
+        paidAmount: 0,
+        remainingAmount: 700000,
+        paymentStatus: 'Belum Lunas' as const,
+        paymentChannel: 'Transfer' as const,
+        notes: 'Mohon transfer sebelum jatuh tempo',
+        autoJournal: true,
+        primaryAccountCode: '4101',
+        receivablePayableAccountCode: '1103',
+        createdAt: '2026-11-27T00:00:00Z',
+      },
+    ],
     settings: {
       businessName: 'FAZA Sablon & Kemasan',
+      businessAddress: 'Jl. Percetakan No. 18',
+      businessPhone: '0812-0000-1111',
+      bankAccountInfo: 'BCA 1234567890 a.n. FAZA',
       period: { dateFrom: '2026-11-01', dateTo: '2026-11-30' },
       tambahanModal: 1500000,
     },
@@ -193,8 +234,10 @@ test('website backup serialize and parse preserve full state and validate struct
   const parsed = parseWebsiteBackup(json);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.state?.settings.businessName, 'FAZA Sablon & Kemasan');
+  assert.equal(parsed.state?.settings.businessAddress, 'Jl. Percetakan No. 18');
   assert.equal(parsed.state?.settings.tambahanModal, 1500000);
   assert.equal(parsed.summary?.journalEntriesCount, 5);
+  assert.equal(parsed.summary?.documentsCount, 1);
 
   const invalid = parseWebsiteBackup('{"foo": "bar"}');
   assert.equal(invalid.ok, false);
@@ -221,4 +264,140 @@ test('PDF section builder generates structured sections for all 5 reports', () =
   const ak = buildPdfSections('arus-kas', reports);
   assert.equal(ak.length, 2);
   assert.equal((ak[0].foot?.[0] as string[])?.[1], 'Rp 52.000.000');
+});
+
+test('invoice & faktur totals and auto-journal entries balance across statuses', () => {
+  const totalsPartial = computeDocumentTotals({
+    items: [
+      { qty: 500, unitPrice: 1500 }, // 750.000
+      { qty: 200, unitPrice: 2000 }, // 400.000 -> subtotal 1.150.000
+    ],
+    discount: 50000, // 1.100.000
+    taxPercent: 11, // 121.000 -> grandTotal 1.221.000
+    paymentStatus: 'Sebagian',
+    paidAmountInput: 500000,
+  });
+
+  assert.equal(totalsPartial.subtotal, 1150000);
+  assert.equal(totalsPartial.taxAmount, 121000);
+  assert.equal(totalsPartial.grandTotal, 1221000);
+  assert.equal(totalsPartial.paidAmount, 500000);
+  assert.equal(totalsPartial.remainingAmount, 721000);
+
+  const partialEntry = buildDocumentJournalEntry({
+    id: 'doc-dp',
+    kind: 'invoice',
+    flow: 'penjualan',
+    docNo: 'INV-001',
+    date: '2026-11-27',
+    dueDate: '2026-12-04',
+    partyName: 'UMKM Kopi',
+    partyContact: '',
+    items: [],
+    ...totalsPartial,
+    taxPercent: 11,
+    paymentStatus: 'Sebagian',
+    paymentChannel: 'Transfer',
+    notes: '',
+    autoJournal: true,
+    primaryAccountCode: '4101',
+    receivablePayableAccountCode: '1103',
+    createdAt: '2026-11-27T00:00:00Z',
+  });
+
+  const dpCheck = getEntryTotals(partialEntry.lines);
+  assert.equal(dpCheck.isBalanced, true);
+  assert.equal(dpCheck.totalDebit, 1221000);
+  assert.equal(dpCheck.totalCredit, 1221000);
+  assert.equal(partialEntry.lines.find((l) => l.accountCode === '1102')?.debit, 500000);
+  assert.equal(partialEntry.lines.find((l) => l.accountCode === '1103')?.debit, 721000);
+
+  const purchaseFakturEntry = buildDocumentJournalEntry({
+    id: 'doc-fkt-beli',
+    kind: 'faktur',
+    flow: 'pembelian',
+    docNo: 'FKT-001',
+    date: '2026-11-27',
+    dueDate: '',
+    partyName: 'CV Kertas Jaya',
+    partyContact: '',
+    items: [],
+    subtotal: 2000000,
+    discount: 0,
+    taxPercent: 0,
+    taxAmount: 0,
+    grandTotal: 2000000,
+    paidAmount: 0,
+    remainingAmount: 2000000,
+    paymentStatus: 'Belum Lunas',
+    paymentChannel: 'Tunai',
+    notes: '',
+    autoJournal: true,
+    primaryAccountCode: '1104',
+    receivablePayableAccountCode: '2101',
+    createdAt: '2026-11-27T00:00:00Z',
+  });
+
+  const fktCheck = getEntryTotals(purchaseFakturEntry.lines);
+  assert.equal(fktCheck.isBalanced, true);
+  assert.equal(purchaseFakturEntry.lines.find((l) => l.accountCode === '1104')?.debit, 2000000);
+  assert.equal(purchaseFakturEntry.lines.find((l) => l.accountCode === '2101')?.credit, 2000000);
+});
+
+test('invoice, faktur, and recap PDF generators produce valid PDF binaries including multi-page overflow', () => {
+  const settings = {
+    businessName: 'FAZA Sablon & Kemasan',
+    businessAddress: 'Jl. Percetakan Raya No. 18, Bandung',
+    businessPhone: '0812-3456-7890',
+    bankAccountInfo: 'BCA 1234567890 a.n. FAZA Sablon',
+    period: { dateFrom: '', dateTo: '' },
+    tambahanModal: 0,
+  };
+
+  const manyItems = Array.from({ length: 32 }, (_, idx) => ({
+    id: `item-${idx + 1}`,
+    description: `Cetak Kemasan Standing Pouch Varian ${idx + 1}`,
+    qty: 100,
+    unit: 'pcs',
+    unitPrice: 1500,
+    total: 150000,
+  }));
+
+  const invoiceDoc = {
+    id: 'doc-pdf-1',
+    kind: 'invoice' as const,
+    flow: 'penjualan' as const,
+    docNo: 'INV-009',
+    date: '2026-11-27',
+    dueDate: '2026-12-07',
+    partyName: 'UMKM Kopi Nusantara',
+    partyContact: 'Jl. Braga No. 5',
+    items: manyItems,
+    subtotal: 4800000,
+    discount: 100000,
+    taxPercent: 11,
+    taxAmount: 517000,
+    grandTotal: 5217000,
+    paidAmount: 2000000,
+    remainingAmount: 3217000,
+    paymentStatus: 'Sebagian' as const,
+    paymentChannel: 'Transfer' as const,
+    notes: 'DP 2 juta sudah diterima via transfer.',
+    autoJournal: true,
+    primaryAccountCode: '4101',
+    receivablePayableAccountCode: '1103',
+    createdAt: '2026-11-27T00:00:00Z',
+  };
+
+  const singlePdf = createDocumentPdf(invoiceDoc, settings);
+  assert.ok(singlePdf.getNumberOfPages() >= 2);
+  const singleBytes = new Uint8Array(singlePdf.output('arraybuffer'));
+  const singleHeader = new TextDecoder().decode(singleBytes.slice(0, 5));
+  assert.equal(singleHeader, '%PDF-');
+
+  const recapPdf = createDocumentListPdf([invoiceDoc], settings, 'Daftar Invoice · Sebagian');
+  assert.ok(recapPdf.getNumberOfPages() >= 1);
+  const recapBytes = new Uint8Array(recapPdf.output('arraybuffer'));
+  const recapHeader = new TextDecoder().decode(recapBytes.slice(0, 5));
+  assert.equal(recapHeader, '%PDF-');
 });

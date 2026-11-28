@@ -16,6 +16,7 @@ export interface WebsiteBackupSummary {
   salesCount: number;
   cashInsCount: number;
   cashOutsCount: number;
+  documentsCount: number;
   exportedAt?: string;
 }
 
@@ -58,6 +59,9 @@ export function parseWebsiteBackup(rawJson: string): {
 
     const nextSettings: AppSettings = {
       businessName: candidate.settings?.businessName || INITIAL_SETTINGS.businessName,
+      businessAddress: candidate.settings?.businessAddress || '',
+      businessPhone: candidate.settings?.businessPhone || '',
+      bankAccountInfo: candidate.settings?.bankAccountInfo || '',
       period: {
         dateFrom: candidate.settings?.period?.dateFrom || '',
         dateTo: candidate.settings?.period?.dateTo || '',
@@ -75,6 +79,7 @@ export function parseWebsiteBackup(rawJson: string): {
       sales: Array.isArray(candidate.sales) ? candidate.sales : [],
       cashIns: Array.isArray(candidate.cashIns) ? candidate.cashIns : [],
       cashOuts: Array.isArray(candidate.cashOuts) ? candidate.cashOuts : [],
+      documents: Array.isArray(candidate.documents) ? candidate.documents : [],
       settings: nextSettings,
     };
 
@@ -86,6 +91,7 @@ export function parseWebsiteBackup(rawJson: string): {
       salesCount: nextState.sales.length,
       cashInsCount: nextState.cashIns.length,
       cashOutsCount: nextState.cashOuts.length,
+      documentsCount: nextState.documents.length,
       exportedAt: 'exportedAt' in parsed ? parsed.exportedAt : undefined,
     };
 

@@ -1,6 +1,13 @@
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
-import type { AppState, FinancialReports } from '../types/accounting';
+import type {
+  AppSettings,
+  AppState,
+  BusinessDocument,
+  FinancialReports,
+  PurchaseRecord,
+  SaleRecord,
+} from '../types/accounting';
 import { formatDateID, formatNumberID, formatRupiah, getTodayISO } from './formatters';
 
 export type PdfReportType =
@@ -358,4 +365,437 @@ export function exportReportToPdf(
   const today = getTodayISO();
   const slug = REPORT_FILE_SLUGS[reportType];
   doc.save(`Laporan_${slug}_${safeBusiness || 'FAZA'}_${today}.pdf`);
+}
+
+export function getDocumentHeadingLabel(docData: Pick<BusinessDocument, 'kind' | 'flow'>): string {
+  if (docData.kind === 'invoice') {
+    return docData.flow === 'pembelian' ? 'INVOICE PEMBELIAN' : 'INVOICE';
+  }
+  return docData.flow === 'pembelian' ? 'FAKTUR PEMBELIAN' : 'FAKTUR PENJUALAN';
+}
+
+export function saleRecordToDocument(sale: SaleRecord): BusinessDocument {
+  const isPaid = sale.paymentMethod !== 'Piutang';
+  return {
+    id: `sale-${sale.id}`,
+    kind: 'faktur',
+    flow: 'penjualan',
+    docNo: sale.noteNo,
+    date: sale.date,
+    dueDate: '',
+    partyName: sale.customer || 'Pelanggan Umum',
+    partyContact: '',
+    items: [
+      {
+        id: `${sale.id}-item-1`,
+        description: sale.productName,
+        qty: sale.qty,
+        unit: 'pcs',
+        unitPrice: sale.unitPrice,
+        total: sale.total,
+      },
+    ],
+    subtotal: sale.total,
+    discount: 0,
+    taxPercent: 0,
+    taxAmount: 0,
+    grandTotal: sale.total,
+    paidAmount: isPaid ? sale.total : 0,
+    remainingAmount: isPaid ? 0 : sale.total,
+    paymentStatus: isPaid ? 'Lunas' : 'Belum Lunas',
+    paymentChannel: sale.paymentMethod === 'Transfer' ? 'Transfer' : 'Tunai',
+    notes: `Cara bayar: ${sale.paymentMethod}`,
+    autoJournal: sale.autoJournal,
+    primaryAccountCode: sale.creditAccountCode,
+    receivablePayableAccountCode: sale.debitAccountCode,
+    createdAt: sale.date,
+  };
+}
+
+export function purchaseRecordToDocument(purchase: PurchaseRecord): BusinessDocument {
+  const isPaid = purchase.paymentMethod !== 'Kredit';
+  return {
+    id: `purchase-${purchase.id}`,
+    kind: 'faktur',
+    flow: 'pembelian',
+    docNo: purchase.invoiceNo,
+    date: purchase.date,
+    dueDate: '',
+    partyName: purchase.supplier || 'Supplier',
+    partyContact: '',
+    items: [
+      {
+        id: `${purchase.id}-item-1`,
+        description: purchase.itemName,
+        qty: purchase.qty,
+        unit: 'pcs',
+        unitPrice: purchase.unitPrice,
+        total: purchase.total,
+      },
+    ],
+    subtotal: purchase.total,
+    discount: 0,
+    taxPercent: 0,
+    taxAmount: 0,
+    grandTotal: purchase.total,
+    paidAmount: isPaid ? purchase.total : 0,
+    remainingAmount: isPaid ? 0 : purchase.total,
+    paymentStatus: isPaid ? 'Lunas' : 'Belum Lunas',
+    paymentChannel: purchase.paymentMethod === 'Transfer' ? 'Transfer' : 'Tunai',
+    notes: `Cara bayar: ${purchase.paymentMethod}`,
+    autoJournal: purchase.autoJournal,
+    primaryAccountCode: purchase.debitAccountCode,
+    receivablePayableAccountCode: purchase.creditAccountCode,
+    createdAt: purchase.date,
+  };
+}
+
+export function createDocumentPdf(docData: BusinessDocument, settings: AppSettings): jsPDF {
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const businessName = (settings.businessName || 'FAZA').toUpperCase();
+  const docTitle = getDocumentHeadingLabel(docData);
+
+  // Header Kop Usaha (kiri)
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(14);
+  pdf.setTextColor(...NAVY_RGB);
+  pdf.text(businessName, 14, 18);
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.setTextColor(71, 85, 105);
+  let leftY = 23.5;
+  if (settings.businessAddress) {
+    const addrLines = pdf.splitTextToSize(settings.businessAddress, 95) as string[];
+    pdf.text(addrLines, 14, leftY);
+    leftY += addrLines.length * 4;
+  }
+  if (settings.businessPhone) {
+    pdf.text(`Telp/WA: ${settings.businessPhone}`, 14, leftY);
+    leftY += 4.5;
+  }
+
+  // Judul Dokumen (kanan)
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(18);
+  pdf.setTextColor(...NAVY_RGB);
+  pdf.text(docTitle, 196, 18, { align: 'right' });
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9.5);
+  pdf.setTextColor(15, 23, 42);
+  pdf.text(`No: ${docData.docNo}`, 196, 25, { align: 'right' });
+  pdf.text(`Tanggal: ${formatDateID(docData.date)}`, 196, 30, { align: 'right' });
+  if (docData.dueDate) {
+    pdf.text(`Jatuh Tempo: ${formatDateID(docData.dueDate)}`, 196, 35, { align: 'right' });
+  }
+
+  const dividerY = Math.max(leftY + 3, docData.dueDate ? 40 : 35);
+  pdf.setDrawColor(...NAVY_RGB);
+  pdf.setLineWidth(0.7);
+  pdf.line(14, dividerY, 196, dividerY);
+
+  // Pihak Terkait & Status
+  const infoY = dividerY + 7;
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9);
+  pdf.setTextColor(100, 116, 139);
+  pdf.text(docData.flow === 'pembelian' ? 'DARI SUPPLIER:' : 'KEPADA YTH:', 14, infoY);
+
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(11);
+  pdf.setTextColor(15, 23, 42);
+  pdf.text(docData.partyName || '-', 14, infoY + 5);
+
+  let partyEndY = infoY + 9.5;
+  if (docData.partyContact) {
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.setTextColor(71, 85, 105);
+    const contactLines = pdf.splitTextToSize(docData.partyContact, 105) as string[];
+    pdf.text(contactLines, 14, partyEndY);
+    partyEndY += contactLines.length * 4;
+  }
+
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9);
+  pdf.setTextColor(100, 116, 139);
+  pdf.text('STATUS PEMBAYARAN:', 196, infoY, { align: 'right' });
+
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(10.5);
+  pdf.setTextColor(...NAVY_RGB);
+  pdf.text(docData.paymentStatus.toUpperCase(), 196, infoY + 5, { align: 'right' });
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8.5);
+  pdf.setTextColor(100, 116, 139);
+  pdf.text(`Metode: ${docData.paymentChannel}`, 196, infoY + 9.5, { align: 'right' });
+
+  // Tabel Item
+  const tableStartY = Math.max(partyEndY + 5, infoY + 15);
+  autoTable(pdf, {
+    startY: tableStartY,
+    head: [['No', 'Uraian Barang / Jasa', 'Qty', 'Satuan', 'Harga Satuan (Rp)', 'Jumlah (Rp)']],
+    body: docData.items.map((item, idx) => [
+      String(idx + 1),
+      item.description,
+      formatNumberID(item.qty),
+      item.unit || 'pcs',
+      formatNumberID(item.unitPrice),
+      formatNumberID(item.total),
+    ]),
+    theme: 'grid',
+    margin: { left: 14, right: 14 },
+    styles: {
+      font: 'helvetica',
+      fontSize: 9,
+      cellPadding: 3,
+      textColor: [15, 23, 42],
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2,
+    },
+    headStyles: {
+      fillColor: NAVY_RGB,
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 11 },
+      1: { halign: 'left' },
+      2: { halign: 'right', cellWidth: 16 },
+      3: { halign: 'center', cellWidth: 20 },
+      4: { halign: 'right', cellWidth: 34 },
+      5: { halign: 'right', cellWidth: 34 },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head') {
+        if (data.column.index === 0 || data.column.index === 3) data.cell.styles.halign = 'center';
+        if (data.column.index === 2 || data.column.index >= 4) data.cell.styles.halign = 'right';
+      }
+    },
+  });
+
+  const lastAutoTable = (pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable;
+  let afterTableY = (lastAutoTable?.finalY ?? tableStartY + 25) + 7;
+
+  // Guard overflow before summary & notes block
+  if (afterTableY + 34 > 282) {
+    pdf.addPage();
+    afterTableY = 20;
+  }
+
+  // Ringkasan Total (kanan) & Catatan/Rekening (kiri)
+  const summaryRows: Array<[string, string, boolean?]> = [
+    ['Subtotal', formatRupiah(docData.subtotal)],
+  ];
+  if (docData.discount > 0) {
+    summaryRows.push(['Diskon', `-${formatRupiah(docData.discount)}`]);
+  }
+  if (docData.taxAmount > 0) {
+    summaryRows.push([`PPN (${docData.taxPercent}%)`, formatRupiah(docData.taxAmount)]);
+  }
+  summaryRows.push(['Total Tagihan', formatRupiah(docData.grandTotal), true]);
+  if (docData.paidAmount > 0 && docData.paidAmount < docData.grandTotal) {
+    summaryRows.push(['Dibayar / DP', formatRupiah(docData.paidAmount)]);
+    summaryRows.push(['Sisa Tagihan', formatRupiah(docData.remainingAmount), true]);
+  }
+
+  let rightY = afterTableY;
+  for (const [label, value, bold] of summaryRows) {
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFontSize(bold ? 10 : 9);
+    pdf.setTextColor(...(bold ? NAVY_RGB : ([51, 65, 85] as [number, number, number])));
+    pdf.text(label, 128, rightY);
+    pdf.text(value, 196, rightY, { align: 'right' });
+    rightY += bold ? 6 : 5;
+  }
+
+  let leftNoteY = afterTableY;
+  if (docData.flow === 'penjualan' && settings.bankAccountInfo) {
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('REKENING PEMBAYARAN:', 14, leftNoteY);
+    leftNoteY += 4.5;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.setTextColor(15, 23, 42);
+    const bankLines = pdf.splitTextToSize(settings.bankAccountInfo, 98) as string[];
+    pdf.text(bankLines, 14, leftNoteY);
+    leftNoteY += bankLines.length * 4 + 3;
+  }
+  if (docData.notes) {
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('CATATAN:', 14, leftNoteY);
+    leftNoteY += 4.5;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.setTextColor(15, 23, 42);
+    const noteLines = pdf.splitTextToSize(docData.notes, 98) as string[];
+    pdf.text(noteLines, 14, leftNoteY);
+    leftNoteY += noteLines.length * 4;
+  }
+
+  // Blok Tanda Tangan dengan overflow guard halaman A4
+  let sigY = Math.max(rightY, leftNoteY) + 14;
+  if (sigY + 26 > 282) {
+    pdf.addPage();
+    sigY = 24;
+  }
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.setTextColor(71, 85, 105);
+  pdf.text(docData.flow === 'pembelian' ? 'Supplier / Penjual,' : 'Penerima / Pelanggan,', 40, sigY, {
+    align: 'center',
+  });
+  pdf.text('Hormat Kami,', 166, sigY, { align: 'center' });
+
+  pdf.setDrawColor(148, 163, 184);
+  pdf.line(18, sigY + 18, 62, sigY + 18);
+  pdf.line(144, sigY + 18, 188, sigY + 18);
+
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9);
+  pdf.setTextColor(15, 23, 42);
+  pdf.text(docData.partyName || '____________________', 40, sigY + 23, { align: 'center' });
+  pdf.setTextColor(...NAVY_RGB);
+  pdf.text(settings.businessName || 'FAZA', 166, sigY + 23, { align: 'center' });
+
+  return pdf;
+}
+
+export function exportDocumentToPdf(docData: BusinessDocument, settings: AppSettings): void {
+  const pdf = createDocumentPdf(docData, settings);
+  const safeDocNo = (docData.docNo || 'Dokumen').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const safeBusiness = (settings.businessName || 'FAZA')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const prefix = docData.kind === 'invoice' ? 'Invoice' : 'Faktur';
+  pdf.save(`${prefix}_${safeDocNo}_${safeBusiness || 'FAZA'}.pdf`);
+}
+
+export function createDocumentListPdf(
+  documents: BusinessDocument[],
+  settings: AppSettings,
+  filterLabel = 'Semua Invoice & Faktur'
+): jsPDF {
+  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const businessName = (settings.businessName || 'FAZA').toUpperCase();
+  const printedLabel = `Dicetak: ${formatDateID(getTodayISO())} · ${documents.length} dokumen`;
+
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(11);
+  pdf.setTextColor(...NAVY_RGB);
+  pdf.text(businessName, 14, 15);
+
+  pdf.setFontSize(15);
+  pdf.setTextColor(15, 23, 42);
+  pdf.text('Rekapitulasi Invoice & Faktur', 14, 22);
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.setTextColor(100, 116, 139);
+  pdf.text(`${filterLabel}   |   ${printedLabel}`, 14, 28);
+
+  pdf.setDrawColor(...NAVY_RGB);
+  pdf.setLineWidth(0.7);
+  pdf.line(14, 31, 283, 31);
+
+  const totalGrand = documents.reduce((sum, d) => sum + d.grandTotal, 0);
+  const totalRemaining = documents.reduce((sum, d) => sum + d.remainingAmount, 0);
+
+  autoTable(pdf, {
+    startY: 36,
+    head: [
+      [
+        'No',
+        'Tanggal',
+        'Jatuh Tempo',
+        'No. Dokumen',
+        'Jenis',
+        'Pelanggan / Supplier',
+        'Status',
+        'Total (Rp)',
+        'Sisa (Rp)',
+      ],
+    ],
+    body: documents.map((d, idx) => {
+      const kindLabel =
+        d.kind === 'invoice'
+          ? 'Invoice'
+          : d.flow === 'pembelian'
+            ? 'Faktur Beli'
+            : 'Faktur Jual';
+      return [
+        String(idx + 1),
+        formatDateID(d.date),
+        d.dueDate ? formatDateID(d.dueDate) : '-',
+        d.docNo,
+        kindLabel,
+        d.partyName || '-',
+        d.paymentStatus,
+        formatNumberID(d.grandTotal),
+        formatNumberID(d.remainingAmount),
+      ];
+    }),
+    foot: [
+      ['', '', '', '', '', 'TOTAL', '', formatRupiah(totalGrand), formatRupiah(totalRemaining)],
+    ],
+    theme: 'grid',
+    margin: { left: 14, right: 14 },
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.5,
+      cellPadding: 2.8,
+      textColor: [15, 23, 42],
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2,
+    },
+    headStyles: {
+      fillColor: NAVY_RGB,
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+    },
+    footStyles: {
+      fillColor: LIGHT_NAVY_RGB,
+      textColor: NAVY_RGB,
+      fontStyle: 'bold',
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 10 },
+      1: { halign: 'left', cellWidth: 23 },
+      2: { halign: 'left', cellWidth: 23 },
+      3: { halign: 'left', cellWidth: 28 },
+      4: { halign: 'left', cellWidth: 24 },
+      5: { halign: 'left' },
+      6: { halign: 'left', cellWidth: 25 },
+      7: { halign: 'right', cellWidth: 34 },
+      8: { halign: 'right', cellWidth: 34 },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head' || data.section === 'foot') {
+        if (data.column.index === 0) data.cell.styles.halign = 'center';
+        if (data.column.index >= 7) data.cell.styles.halign = 'right';
+      }
+    },
+  });
+
+  return pdf;
+}
+
+export function exportDocumentListToPdf(
+  documents: BusinessDocument[],
+  settings: AppSettings,
+  filterLabel?: string
+): void {
+  const pdf = createDocumentListPdf(documents, settings, filterLabel);
+  const safeBusiness = (settings.businessName || 'FAZA')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const today = getTodayISO();
+  pdf.save(`Rekap_Invoice_Faktur_${safeBusiness || 'FAZA'}_${today}.pdf`);
 }

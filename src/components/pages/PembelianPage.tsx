@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, Trash2 } from 'lucide-react';
+import { Edit2, Eye, FileDown, Trash2 } from 'lucide-react';
 import { useAccounting } from '../../store/AccountingContext';
-import type { PurchasePaymentMethod, PurchaseRecord } from '../../types/accounting';
+import type { BusinessDocument, PurchasePaymentMethod, PurchaseRecord } from '../../types/accounting';
 import { getDefaultPurchaseCreditAccount } from '../../utils/accounting';
 import {
   formatDateID,
@@ -11,8 +11,10 @@ import {
   getTodayISO,
   sanitizeInt,
 } from '../../utils/formatters';
+import { exportDocumentToPdf, purchaseRecordToDocument } from '../../utils/pdf';
 import { AccountSearchSelect } from '../AccountSearchSelect';
 import { ConfirmModal } from '../ConfirmModal';
+import { DocumentPreviewModal } from '../DocumentPreviewModal';
 
 export function PembelianPage() {
   const { state, savePurchase, deletePurchase } = useAccounting();
@@ -31,6 +33,7 @@ export function PembelianPage() {
   const [debitAccountCode, setDebitAccountCode] = useState('1104');
   const [creditAccountCode, setCreditAccountCode] = useState('1101');
   const [confirmDelete, setConfirmDelete] = useState<PurchaseRecord | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<BusinessDocument | null>(null);
 
   const total = qty * unitPrice;
 
@@ -364,6 +367,27 @@ export function PembelianPage() {
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
+                          onClick={() => setPreviewDoc(purchaseRecordToDocument(p))}
+                          aria-label={`Pratinjau faktur ${p.invoiceNo}`}
+                          title="Pratinjau & Cetak Faktur"
+                          className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#1F4E78]"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            exportDocumentToPdf(purchaseRecordToDocument(p), state.settings)
+                          }
+                          aria-label={`Cetak faktur PDF ${p.invoiceNo}`}
+                          title="Cetak Faktur dalam bentuk PDF"
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-[#1F4E78] hover:border-[#1F4E78] hover:bg-[#EBF2F8] whitespace-nowrap"
+                        >
+                          <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          PDF
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleEdit(p)}
                           aria-label={`Edit pembelian ${p.invoiceNo}`}
                           className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#1F4E78]"
@@ -398,6 +422,12 @@ export function PembelianPage() {
           </table>
         </div>
       </section>
+
+      <DocumentPreviewModal
+        documentData={previewDoc}
+        settings={state.settings}
+        onClose={() => setPreviewDoc(null)}
+      />
 
       <ConfirmModal
         open={Boolean(confirmDelete)}

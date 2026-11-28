@@ -6,6 +6,7 @@ import {
   BarChart3,
   BookOpen,
   FileSpreadsheet,
+  FileText,
   HelpCircle,
   LayoutDashboard,
   ListOrdered,
@@ -45,6 +46,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { id: 'penjualan', label: 'Penjualan', icon: ShoppingBag },
       { id: 'kas-masuk', label: 'Kas Masuk', icon: ArrowDownCircle },
       { id: 'kas-keluar', label: 'Kas Keluar', icon: ArrowUpCircle },
+      { id: 'invoice-faktur', label: 'Invoice & Faktur', icon: FileText },
     ],
   },
   {
@@ -68,6 +70,7 @@ const PAGE_TITLES: Record<PageId, string> = {
   penjualan: 'Jurnal Penjualan',
   'kas-masuk': 'Jurnal Kas Masuk',
   'kas-keluar': 'Jurnal Kas Keluar',
+  'invoice-faktur': 'Invoice & Faktur',
   'neraca-saldo': 'Laporan Neraca Saldo',
   'laba-rugi': 'Laporan Laba Rugi',
   'perubahan-modal': 'Laporan Perubahan Modal',
@@ -174,7 +177,7 @@ export function Layout({ activePage, onNavigate, children }: LayoutProps) {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F4F6F9] text-slate-900">
+    <div className="app-shell flex min-h-screen bg-[#F4F6F9] text-slate-900">
       {/* Desktop Sidebar */}
       <aside className="no-print hidden w-64 shrink-0 lg:block">
         <div className="sticky top-0 h-screen">{SidebarContent}</div>
