@@ -1,0 +1,6 @@
+{
+  "name": "FAZA Pembukuan",
+  "description": "Aplikasi web pembukuan akuntansi double-entry dan laporan keuangan untuk usaha percetakan, sablon, dan penjualan kemasan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
