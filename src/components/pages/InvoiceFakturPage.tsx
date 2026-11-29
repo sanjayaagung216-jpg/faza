@@ -549,12 +549,18 @@ export function InvoiceFakturPage() {
                             type="number"
                             min={1}
                             required={idx === 0}
-                            value={item.qty}
+                            value={item.qty === 0 ? '' : item.qty}
                             onChange={(e) =>
                               handleItemChange(item.id, {
-                                qty: Math.max(1, sanitizeInt(e.target.value)),
+                                qty: sanitizeInt(e.target.value),
                               })
                             }
+                            onBlur={() => {
+                              if (item.qty < 1) {
+                                handleItemChange(item.id, { qty: 1 });
+                              }
+                            }}
+                            placeholder="1"
                             aria-label={`Qty item ${idx + 1}`}
                             className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-right font-mono text-sm tabular-nums"
                           />

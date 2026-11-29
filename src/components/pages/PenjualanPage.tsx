@@ -58,7 +58,7 @@ export function PenjualanPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!productName.trim() || total <= 0) return;
+    if (!productName.trim() || qty < 1 || total <= 0) return;
 
     const payload: Omit<SaleRecord, 'id'> = {
       date,
@@ -209,8 +209,12 @@ export function PenjualanPage() {
                 type="number"
                 min={1}
                 required
-                value={qty}
-                onChange={(e) => setQty(Math.max(1, sanitizeInt(e.target.value)))}
+                value={qty === 0 ? '' : qty}
+                onChange={(e) => setQty(sanitizeInt(e.target.value))}
+                onBlur={() => {
+                  if (qty < 1) setQty(1);
+                }}
+                placeholder="1"
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right font-mono text-sm tabular-nums"
               />
             </div>
@@ -301,7 +305,7 @@ export function PenjualanPage() {
           <div className="flex justify-end gap-2">
             <button
               type="submit"
-              disabled={!productName.trim() || total <= 0}
+              disabled={!productName.trim() || qty < 1 || total <= 0}
               className="rounded-md bg-[#1F4E78] px-5 py-2 text-sm font-medium text-white hover:bg-[#163A59] disabled:bg-slate-300"
             >
               {editingId ? 'Simpan Perubahan' : 'Simpan Penjualan'}
